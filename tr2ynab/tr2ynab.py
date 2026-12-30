@@ -203,6 +203,25 @@ def convert_value_string_to_milliunits(value: str) -> int:
     return int(whole) * 1000 + int(fraction)
 
 
+def build_import_ids(transactions: List[Transaction]) -> List[str]:
+    """Build a stable YNAB import_id for each transaction.
+
+    Format: ``TR2YNAB:<milliunits>:<date>:<occurrence>`` (max 36 characters, as
+    YNAB requires). The occurrence counts transactions with the same amount on
+    the same day, so two identical bookings on one day stay distinct. YNAB skips
+    a transaction whose import_id already exists in the account, so repeated or
+    overlapping imports do not create duplicates.
+    """
+    seen: dict = {}
+    import_ids = []
+    for transaction in transactions:
+        key = (convert_value_string_to_milliunits(transaction.Value),
+               transaction.Date.strftime("%Y-%m-%d"))
+        seen[key] = seen.get(key, 0) + 1
+        import_ids.append(f"TR2YNAB:{key[0]}:{key[1]}:{seen[key]}")
+    return import_ids
+
+
 def ynab_push_transactions(transactions: List[Transaction]) -> None:
     """Push transactions to YNAB."""
     if len(transactions) == 0:
@@ -213,13 +232,16 @@ def ynab_push_transactions(transactions: List[Transaction]) -> None:
         access_token=Settings.get().config.get('YNAB', 'access_token')
     )
     ynab_transactions = []
-    for transaction in transactions:
+    import_ids = build_import_ids(transactions)
+    for transaction, import_id in zip(transactions, import_ids):
         ynab_transactions.append(ynab.NewTransaction(
             budget_id=Settings.get().config.get('YNAB', 'budget_id'),
             account_id=Settings.get().config.get('YNAB', 'account_id'),
             date=transaction.Date.strftime("%Y-%m-%d"),
             amount=convert_value_string_to_milliunits(transaction.Value),
             payee_name=transaction.Note,
+            memo=transaction.Type or None,
+            import_id=import_id,
             cleared="cleared",
             approved=False
         ))
