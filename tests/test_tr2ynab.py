@@ -3,7 +3,8 @@ import os
 from tempfile import mkstemp
 
 from pytest import raises
-from tr2ynab.tr2ynab import convert_value_string_to_milliunits, Settings
+from tr2ynab.tr2ynab import (convert_value_string_to_milliunits, Settings,
+                             Transaction, build_import_ids)
 
 
 def test_config_early_load():
@@ -49,3 +50,20 @@ account_id = test_account_id
     assert Settings.get().config.get('YNAB', 'access_token') == "test_access_token"
     assert Settings.get().config.get('YNAB', 'account_id') == "test_account_id"
     os.remove(tempfile)
+
+
+def _tx(date, value, type_="Dividend", note="ETF"):
+    return Transaction(Date=date, Type=type_, Value=value, Note=note, ISIN=None,
+                       ISIN2=None, Shares=None, Shares2=None, Fees=None, Taxes=None)
+
+
+def test_build_import_ids_are_stable_and_distinct():
+    txs = [_tx("2026-12-29T09:41:46", "32.10"),
+           _tx("2026-12-29T09:41:46", "32.10"),
+           _tx("2026-12-29T10:00:00", "-5")]
+    ids = build_import_ids(txs)
+    assert ids == ["TR2YNAB:32100:2026-12-29:1",
+                   "TR2YNAB:32100:2026-12-29:2",
+                   "TR2YNAB:-5000:2026-12-29:1"]
+    assert build_import_ids(txs) == ids
+    assert all(len(i) <= 36 for i in ids)
